@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>KRL Playground – robot cell simulator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --housing:#2a3138; --housing-2:#343c44; --housing-3:#414a53; --edge:#1c2227;
+  --screen:#e5e8e3; --screen-2:#d6dad4; --screen-3:#c5cbc4; --ink:#1d2328; --ink-soft:#56626b;
+  --yellow:#f2c230; --yellow-soft:#fbe9a6; --red:#d23a2f; --green:#2f9e4f; --blue:#2e6da4;
+  --steel:#9aa5ae; --scene:#d7dbde;
+  --ui:'Barlow',system-ui,sans-serif; --cond:'Barlow Semi Condensed','Barlow',sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace;
+  --lh:20px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--edge);color:var(--ink);font-family:var(--ui);font-size:14px}
+button,select,input{font-family:inherit;font-size:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--yellow);outline-offset:1px}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 520px;height:100vh;height:100dvh}
+/* ---------------- viewport ---------------- */
+#viewport{position:relative;overflow:hidden;background:var(--scene)}
+#c3d{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 380px)}
+.chip{background:rgba(32,38,44,.86);color:#e9edf0;border-radius:6px;padding:5px 9px;font-family:var(--cond);font-weight:500;font-size:13px;display:flex;align-items:center;gap:7px;backdrop-filter:blur(4px)}
+.chip b{font-weight:600;color:#fff}
+.lamp{width:9px;height:9px;border-radius:50%;background:#6b757d;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.lamp.run{background:var(--green);box-shadow:0 0 6px var(--green)}
+.lamp.pause{background:var(--yellow);box-shadow:0 0 6px var(--yellow)}
+.lamp.err{background:var(--red);box-shadow:0 0 6px var(--red)}
+#viewtools{position:absolute;left:12px;bottom:118px;display:flex;gap:6px;flex-wrap:wrap}
+#viewtools button{background:rgba(32,38,44,.86);color:#e9edf0;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-family:var(--cond);font-weight:500}
+#viewtools button[aria-pressed="true"]{background:var(--yellow);color:var(--ink)}
+#cams{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:10px;width:336px}
+.cam{margin:0;background:#15191d;border-radius:8px;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.camhead{display:flex;justify-content:space-between;align-items:center;padding:5px 9px;color:#cfd6dc;font-family:var(--cond);font-weight:600;font-size:13px}
+.camhead span{font-weight:500;color:#8f9aa3}
+.camhead span.ok{color:#7fd38f}.camhead span.bad{color:#ff8a7f}
+.camwrap{position:relative;aspect-ratio:4/3}
+.camwrap canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#msgs{position:absolute;left:0;right:0;bottom:0;background:rgba(229,232,227,.95);border-top:1px solid var(--screen-3);max-height:106px;overflow:auto;font-size:13px}
+#msgs.big{max-height:45%}
+.msghead{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:4px 10px;background:var(--screen-2);font-family:var(--cond);font-weight:600}
+.msghead button{background:none;border:0;cursor:pointer;color:var(--ink-soft);font-family:var(--cond);font-weight:600;padding:2px 6px}
+.msg{display:grid;grid-template-columns:14px 52px 1fr;gap:6px;padding:3px 10px;border-bottom:1px solid var(--screen-2);align-items:baseline}
+.msg i{width:9px;height:9px;border-radius:2px;display:inline-block;background:var(--blue)}
+.msg.warn i{background:var(--yellow)}.msg.error i{background:var(--red)}.msg.ack i{background:var(--green)}
+.msg time{color:var(--ink-soft);font-family:var(--mono);font-size:11px}
+.msg.error span{color:#9c2017;font-weight:500}
+/* ---------------- pendant ---------------- */
+#pendant{min-width:0;background:var(--housing);display:flex;flex-direction:column;min-height:0;padding:10px 12px 12px;gap:10px;border-left:1px solid var(--edge)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:center}
+.keyrow{display:flex;gap:6px}
+.key{border:0;border-radius:8px;min-width:54px;height:46px;padding:0 10px;cursor:pointer;background:var(--housing-3);color:#e9edf0;font-family:var(--cond);font-weight:600;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.28)}
+.key svg{width:18px;height:18px}
+.key:active{transform:translateY(1px);box-shadow:inset 0 -1px 0 rgba(0,0,0,.28)}
+.key.start{background:#2c7d44}.key.stop{background:#a8322a}
+.key:disabled{opacity:.45;cursor:default}
+.ovr{display:flex;flex-direction:column;gap:4px;color:#cfd6dc;font-family:var(--cond);font-weight:500}
+.ovr .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ovr input[type=range]{width:100%;accent-color:var(--yellow)}
+.seg{display:inline-flex;background:var(--edge);border-radius:6px;padding:2px}
+.seg button{border:0;background:none;color:#aeb8c0;padding:3px 9px;border-radius:5px;cursor:pointer;font-family:var(--cond);font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--yellow);color:var(--ink)}
+.screen{flex:1;min-height:0;background:var(--screen);border-radius:10px;display:flex;flex-direction:column;overflow:hidden;box-shadow:inset 0 0 0 3px var(--edge)}
+.tabs{display:flex;background:var(--screen-2);padding:4px 4px 0;gap:2px}
+.tabs button{flex:1;border:0;background:none;padding:8px 6px;border-radius:6px 6px 0 0;cursor:pointer;font-family:var(--cond);font-weight:600;font-size:14px;color:var(--ink-soft)}
+.tabs button[aria-selected="true"]{background:var(--screen);color:var(--ink)}
+.panel{flex:1;min-height:0;display:none;flex-direction:column}
+.panel.on{display:flex}
+.scroll{overflow:auto;padding:10px 12px 14px}
+/* program tab */
+.progbar{display:flex;gap:6px;padding:8px 10px 6px;align-items:center}
+.progbar select{flex:1;min-width:0;padding:5px 6px;border:1px solid var(--screen-3);border-radius:6px;background:#f4f6f2}
+.btn{border:1px solid var(--screen-3);background:#f4f6f2;border-radius:6px;padding:5px 10px;cursor:pointer;font-family:var(--cond);font-weight:600;white-space:nowrap}
+.btn:hover{background:#fff}
+.btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.files{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--screen-3)}
+.files button{border:1px solid transparent;border-bottom:0;background:none;padding:5px 10px;border-radius:6px 6px 0 0;cursor:pointer;font-family:var(--mono);font-size:12px;color:var(--ink-soft);margin-bottom:-1px}
+.files button[aria-selected="true"]{background:#f7f8f5;border-color:var(--screen-3);color:var(--ink)}
+.editor{position:relative;flex:1;min-height:120px;display:grid;grid-template-columns:52px 1fr;background:#f7f8f5;font-family:var(--mono);font-size:13px;line-height:var(--lh)}
+.gutter{overflow:hidden;background:#eceee9;border-right:1px solid var(--screen-3);user-select:none;position:relative}
+.gutter div{height:var(--lh);display:flex;align-items:center;justify-content:flex-end;padding-right:7px;color:#8a949b;font-size:11px;cursor:pointer;position:relative}
+.gutter div.bp::before{content:"";position:absolute;left:5px;width:10px;height:10px;border-radius:50%;background:var(--red)}
+.gutter div.ptr{color:var(--ink);font-weight:600}
+.gutter div.ptr::after{content:"";position:absolute;left:18px;border:6px solid transparent;border-left:9px solid #c9930a;border-right:0}
+.codewrap{position:relative;overflow:hidden}
+.codewrap pre,.codewrap textarea{margin:0;padding:6px 10px 40px;font:inherit;line-height:var(--lh);white-space:pre;tab-size:2;position:absolute;inset:0;border:0;overflow:auto}
+.codewrap pre{pointer-events:none;color:var(--ink);overflow:hidden}
+.codewrap textarea{background:transparent;color:transparent;caret-color:var(--ink);resize:none;outline:none}
+.codewrap textarea::selection{background:rgba(46,109,164,.25);color:transparent}
+.codewrap textarea[readonly]{caret-color:transparent}
+.L{display:block;height:var(--lh);padding-left:10px;margin-left:-10px;width:max-content;min-width:calc(100% + 20px)}
+.L.cur{background:var(--yellow-soft)}
+.L.err{background:#f6cdc8}
+.k{color:#204e8a;font-weight:600}.c{color:#7c8a80;font-style:italic}.n{color:#a24d0b}.s{color:#2f7a3b}.v{color:#7a2e87}.e{color:#7a5b00}.f{color:#0e6d74;font-weight:600}
+.teach{display:flex;gap:6px;padding:7px 10px;border-top:1px solid var(--screen-3);align-items:center;flex-wrap:wrap}
+.teach .hint{margin-left:auto;color:var(--ink-soft);font-size:12px;font-family:var(--cond)}
+.lock{display:none;padding:5px 10px;background:var(--yellow-soft);font-size:12.5px;border-bottom:1px solid #e9d27e}
+.lock.on{display:block}
+/* jog */
+h3{font-family:var(--cond);font-weight:700;font-size:15px;margin:14px 0 6px}
+h3:first-child{margin-top:2px}
+.jogsel{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}
+.jogsel label{font-family:var(--cond);font-weight:600;color:var(--ink-soft)}
+.seg.light{background:var(--screen-3)}
+.seg.light button{color:var(--ink-soft)}
+.seg.light button[aria-pressed="true"]{background:var(--ink);color:#fff}
+.jogrows{display:grid;grid-template-columns:44px 52px 1fr 52px;gap:6px;align-items:center}
+.jogrows .ax{font-family:var(--cond);font-weight:700;font-size:16px}
+.jogrows button{height:40px;border:0;border-radius:8px;background:var(--housing-2);color:#fff;font-size:20px;cursor:pointer;touch-action:none;box-shadow:inset 0 -3px 0 rgba(0,0,0,.3)}
+.jogrows button:active{background:var(--yellow);color:var(--ink)}
+.jogrows .val{font-family:var(--mono);background:#f7f8f5;border:1px solid var(--screen-3);border-radius:6px;padding:8px 10px;text-align:right}
+.selrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.selrow label{display:flex;flex-direction:column;gap:3px;font-family:var(--cond);font-weight:600;color:var(--ink-soft)}
+.selrow select{padding:5px;border:1px solid var(--screen-3);border-radius:6px;background:#f7f8f5;color:var(--ink)}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap}
+table.kv{border-collapse:collapse;width:100%;font-size:13px}
+table.kv td,table.kv th{padding:4px 6px;border-bottom:1px solid var(--screen-2);text-align:left;vertical-align:top}
+table.kv th{font-family:var(--cond);font-weight:600;color:var(--ink-soft)}
+table.kv td.m{font-family:var(--mono);font-size:12px}
+.posgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;font-family:var(--mono);font-size:12px}
+.posgrid div{background:#f7f8f5;border:1px solid var(--screen-3);border-radius:5px;padding:4px 5px}
+.posgrid div small{display:block;font-family:var(--cond);font-weight:600;color:var(--ink-soft);font-size:11px}
+/* cell tab */
+.io{display:grid;grid-template-columns:20px 64px 1fr;gap:4px 8px;align-items:center;font-size:13px}
+.io .lamp{width:12px;height:12px}
+.io .lamp.on{background:var(--green);box-shadow:0 0 5px var(--green)}
+.io code{font-family:var(--mono);font-size:12px}
+.io button{justify-self:start}
+.tog{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13.5px}
+.tog input{accent-color:var(--ink);width:16px;height:16px}
+.rating{font-family:var(--cond);font-weight:700;padding:1px 6px;border-radius:4px;font-size:12px}
+.rating.PRECISE{background:#cfe9d4;color:#1f6b35}.rating.OK{background:#e6eec9;color:#566b12}.rating.POOR{background:#f6dfb8;color:#8a5300}.rating.MISS{background:#f6cdc8;color:#9c2017}
+.note{color:var(--ink-soft);font-size:12.5px;line-height:1.45;margin:6px 0}
+/* help */
+.help{line-height:1.5;font-size:13.5px;max-width:70ch}
+.help p{margin:6px 0}
+.help code,.help pre{font-family:var(--mono);font-size:12px}
+.help pre{background:#f7f8f5;border:1px solid var(--screen-3);border-radius:6px;padding:7px 9px;overflow:auto;margin:6px 0}
+.help ul{padding-left:18px;margin:6px 0}
+.help li{margin:3px 0}
+.help table{border-collapse:collapse;font-size:12.5px;width:100%}
+.help td{border-bottom:1px solid var(--screen-2);padding:3px 5px;vertical-align:top}
+.help td:first-child{font-family:var(--mono);white-space:nowrap}
+.helpnav{padding:8px 10px 2px}
+.help[hidden]{display:none}
+.ref h1{font-family:var(--cond);font-size:20px;margin:2px 0 6px}
+.ref h2{font-family:var(--cond);font-weight:700;font-size:17px;margin:22px 0 6px;padding-top:8px;border-top:1px solid var(--screen-3)}
+.ref h3{font-size:14.5px;margin:14px 0 4px}
+.ref table{display:block;overflow-x:auto;max-width:100%;margin:6px 0}
+.ref th{font-family:var(--cond);font-weight:600;text-align:left;color:var(--ink-soft);border-bottom:1px solid var(--screen-3);padding:3px 5px}
+.ref td:first-child{white-space:normal}
+.ref td code{white-space:nowrap}
+.ref blockquote{margin:8px 0;padding:6px 10px;background:var(--yellow-soft);border-radius:6px}
+.ref blockquote p{margin:0}
+.ref a{color:var(--blue)}
+.ref hr{border:0;border-top:1px solid var(--screen-3);margin:18px 0 8px}
+.ref ol{padding-left:22px;columns:2;column-gap:16px}
+.ref ol li{margin:2px 0}
+@media (max-width:600px){.ref ol{columns:1}}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--cond);font-weight:600;color:var(--ink-soft)}
+html,body{overflow:hidden;overscroll-behavior:none}
+#cams.off{display:none}
+/* small landscape windows: keep side by side, narrower pendant */
+@media (max-width:980px) and (orientation:landscape){
+  #app{grid-template-columns:minmax(0,1fr) min(420px,48%)}
+}
+/* portrait phones and tablets: cell on top, pendant below, nothing scrolls the page */
+@media (max-width:980px) and (orientation:portrait){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:42dvh minmax(0,1fr)}
+  #pendant{border-left:0;border-top:1px solid var(--edge)}
+}
+/* compact controls: portrait phones/tablets and landscape phones */
+@media (max-width:980px) and (orientation:portrait), (max-height:520px) and (orientation:landscape){
+  #pendant{padding:6px;gap:6px}
+  .keys{gap:8px}
+  .keyrow{gap:4px}
+  .key{min-width:44px;height:40px;padding:0 6px;font-size:11px;border-radius:7px}
+  .key svg{width:15px;height:15px}
+  .ovr{gap:0;font-size:13px;min-width:0}
+  .ovr input[type=range]{height:18px;margin:0}
+  .seg button{padding:2px 8px}
+  .screen{border-radius:8px}
+  .tabs button{font-size:13px;padding:6px 2px}
+  .progbar{padding:5px 6px 4px}
+  .files{padding:0 6px}
+  .files button{padding:4px 7px;font-size:11.5px}
+  .editor{grid-template-columns:38px 1fr;min-height:60px}
+  .gutter div{padding-right:4px}
+  .teach{padding:5px 6px}
+  .scroll{padding:8px 8px 12px}
+  #cams{width:min(28%,200px);min-width:96px;gap:5px;right:5px;top:5px}
+  .cam{border-radius:6px}
+  .camhead{font-size:10.5px;padding:2px 5px;white-space:nowrap;overflow:hidden}
+  .camhead span{display:none}
+  #hud{left:5px;top:5px;gap:4px;max-width:calc(72% - 14px)}
+  #hud .chip{padding:3px 7px;font-size:12px}
+  #hud .chip:nth-child(n+3){display:none}
+  #viewtools{left:5px;bottom:33px;gap:4px;max-width:calc(72% - 14px)}
+  #viewtools button{padding:4px 7px;font-size:12px}
+  .gutter div.ptr::after{left:1px;border-width:5px;border-left-width:7px}
+  .gutter div.bp::before{left:1px;width:8px;height:8px}
+  #msgs{max-height:28px;overflow:hidden;font-size:12.5px;cursor:pointer}
+  #msgs:not(.big) .msghead{display:none}
+  #msgs:not(.big) .msg{white-space:nowrap}
+  #msgs:not(.big) .msg span{overflow:hidden;text-overflow:ellipsis}
+  #msgs.big{max-height:70%;overflow:auto}
+  .msg{grid-template-columns:10px 40px 1fr;padding:5px 7px}
+}
+@media (max-height:520px) and (orientation:landscape){
+  #app{grid-template-columns:minmax(0,1fr) minmax(300px,47%)}
+  .ovw{display:none}
+  .lock{padding:3px 8px;font-size:12px}
+}
+@media (max-width:430px){
+  .keys{grid-template-columns:auto minmax(0,1fr)}
+  .ovr .row span:first-child{white-space:nowrap}
+  .jogrows{grid-template-columns:34px 46px 1fr 46px}
+  .posgrid{grid-template-columns:repeat(3,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <section id="viewport" aria-label="Robot cell 3D view">
+    <div id="loading">Loading the cell…</div>
+    <canvas id="c3d"></canvas>
+    <div id="hud">
+      <div class="chip"><span class="lamp" id="hudLamp"></span><b id="hudState">Idle</b></div>
+      <div class="chip">Mode <b id="hudMode">T1</b></div>
+      <div class="chip">Override <b id="hudOv">100%</b></div>
+      <div class="chip">Tool <b id="hudTool">1</b> Base <b id="hudBase">0</b></div>
+      <div class="chip">Time <b id="hudTime">0.0 s</b></div>
+    </div>
+    <div id="cams">
+      <figure class="cam"><div class="camhead">Overhead camera <span id="ovhInfo">live</span></div>
+        <div class="camwrap"><canvas id="cOvh" width="320" height="240"></canvas><canvas id="oOvh" width="640" height="480"></canvas></div></figure>
+      <figure class="cam"><div class="camhead">Wrist camera <span id="eoeInfo">live</span></div>
+        <div class="camwrap"><canvas id="cEoe" width="320" height="240"></canvas><canvas id="oEoe" width="640" height="480"></canvas></div></figure>
+    </div>
+    <div id="viewtools">
+      <button id="vReset">Fit view</button>
+      <button id="vFrames" aria-pressed="true">Frames</button>
+      <button id="vTrace" aria-pressed="true">TCP path</button>
+      <button id="vCams" aria-pressed="true">Cameras</button>
+      <button id="vSpeed" title="Simulation speed">Speed 1×</button>
+    </div>
+    <div id="msgs" aria-live="polite">
+      <div class="msghead"><span>Messages</span><span><button id="msgBig">Expand</button><button id="msgClear">Clear</button></span></div>
+      <div id="msgList"></div>
+    </div>
+  </section>
+
+  <aside id="pendant" aria-label="Teach pendant">
+    <div class="keys">
+      <div class="keyrow">
+        <button class="key start" id="kStart" title="Start / continue (run)"><svg viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg>Start</button>
+        <button class="key" id="kStep" title="Execute one line"><svg viewBox="0 0 20 20"><path d="M3 3l9 7-9 7zM14 3h3v14h-3z" fill="currentColor"/></svg>Step</button>
+        <button class="key stop" id="kStop" title="Stop (hold)"><svg viewBox="0 0 20 20"><rect x="4" y="4" width="12" height="12" fill="currentColor"/></svg>Stop</button>
+        <button class="key" id="kReset" title="Reset program pointer"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 1-6.6 4.7" stroke="currentColor" stroke-width="2.4" fill="none"/><path d="M2 2v6h6" fill="currentColor"/></svg>Reset</button>
+      </div>
+      <div class="ovr">
+        <div class="row"><span><span class="ovw">Override </span><b id="ovVal">100%</b></span>
+          <span class="seg" id="modeSeg"><button data-m="T1" aria-pressed="true" title="Test mode: max 250 mm/s">T1</button><button data-m="AUT" aria-pressed="false" title="Automatic: full speed">AUT</button></span></div>
+        <input type="range" id="ov" min="1" max="100" value="100" aria-label="Program override">
+      </div>
+    </div>
+    <div class="screen">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="program">Program</button>
+        <button role="tab" aria-selected="false" data-tab="jog">Jog</button>
+        <button role="tab" aria-selected="false" data-tab="cell">Cell &amp; I/O</button>
+        <button role="tab" aria-selected="false" data-tab="vars">Variables</button>
+        <button role="tab" aria-selected="false" data-tab="help">Help</button>
+      </div>
+
+      <div class="panel on" id="tab-program">
+        <div class="progbar">
+          <select id="exSel" aria-label="Program"></select>
+          <button class="btn" id="btnRevert" title="Discard your edits and reload the original example">Revert</button>
+          <button class="btn" id="btnCheck" title="Check the syntax without running">Check</button>
+        </div>
+        <div class="files" role="tablist" id="fileTabs"></div>
+        <div class="lock" id="lockNote">The program is selected and running. Press Reset to edit it.</div>
+        <div class="editor">
+          <div class="gutter" id="gutter"></div>
+          <div class="codewrap"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="KRL code"></textarea></div>
+        </div>
+        <div class="teach">
+          <button class="btn" id="btnAddPTP" title="Insert a PTP to the current robot position below the cursor">+ PTP</button>
+          <button class="btn" id="btnAddLIN" title="Insert a LIN to the current robot position below the cursor">+ LIN</button>
+          <button class="btn" id="btnTouch" title="Store the current robot position in the point used on the cursor line">Touch up</button>
+          <span class="hint" id="cursorPos">Ln 1</span>
+        </div>
+      </div>
+
+      <div class="panel" id="tab-jog"><div class="scroll">
+        <h3>Jog the robot</h3>
+        <div class="jogsel">
+          <span class="seg light" id="jogMode"><button data-v="axis" aria-pressed="true">Axes</button><button data-v="world" aria-pressed="false">World</button><button data-v="base" aria-pressed="false">Base</button><button data-v="tool" aria-pressed="false">Tool</button></span>
+          <span class="seg light" id="jogInc"><button data-v="0" aria-pressed="true">Hold</button><button data-v="10" aria-pressed="false">10</button><button data-v="1" aria-pressed="false">1</button><button data-v="0.1" aria-pressed="false">0.1</button></span>
+        </div>
+        <div class="jogrows" id="jogRows"></div>
+        <p class="note" id="jogNote">Hold − or + to move. Speed follows the override. Increments are mm or degrees.</p>
+        <div class="selrow">
+          <label>Active tool<select id="toolSel"><option value="0">Flange [0]</option><option value="1">Gripper [1]</option><option value="2">Wrist camera [2]</option><option value="-1" disabled>Set by program</option></select></label>
+          <label>Active base<select id="baseSel"><option value="0">World [0]</option><option value="1">Conveyor [1]</option><option value="2">Tray, nominal [2]</option><option value="-1" disabled>Set by program</option></select></label>
+        </div>
+        <h3>Current position</h3>
+        <div class="posgrid" id="posAxes"></div>
+        <div class="posgrid" id="posCart" style="margin-top:4px"></div>
+        <p class="note">Cartesian values are the TCP of the active tool in the active base, like <code>$POS_ACT</code>.</p>
+        <h3>Gripper and conveyor</h3>
+        <div class="btnrow">
+          <button class="btn" id="jGripOpen">Open gripper</button>
+          <button class="btn" id="jGripClose">Close gripper</button>
+          <button class="btn" id="jConv">Run conveyor</button>
+          <button class="btn" id="jHome">Move to XHOME</button>
+        </div>
+      </div></div>
+
+      <div class="panel" id="tab-cell"><div class="scroll">
+        <h3>Inputs</h3>
+        <div class="io" id="ioIn"></div>
+        <h3>Outputs</h3>
+        <div class="io" id="ioOut"></div>
+        <p class="note">Click an output to force it (as on the pendant's I/O screen).</p>
+        <h3>Cell</h3>
+        <div class="btnrow">
+          <button class="btn" id="cReset">Reset cell</button>
+          <button class="btn" id="cTray">Exchange tray</button>
+        </div>
+        <label class="tog"><input type="checkbox" id="cRandom" checked> Random part &amp; tray positions</label>
+        <p class="note" id="trayTruth"></p>
+        <h3>Placement results</h3>
+        <table class="kv" id="results"><thead><tr><th>Slot</th><th>ΔX mm</th><th>ΔY mm</th><th>ΔA °</th><th>Drop</th><th>Result</th></tr></thead><tbody></tbody></table>
+        <p class="note">Precise: within 0.5 mm and 0.5°. OK: within 2 mm and 2°.</p>
+      </div></div>
+
+      <div class="panel" id="tab-vars"><div class="scroll">
+        <h3>Call stack</h3>
+        <p class="note" id="stackView">No program running.</p>
+        <h3>Program variables</h3>
+        <table class="kv" id="varTable"><tbody></tbody></table>
+        <h3>System variables</h3>
+        <table class="kv" id="sysTable"><tbody></tbody></table>
+      </div></div>
+
+      <div class="panel" id="tab-help">
+        <div class="helpnav"><span class="seg light" id="helpSeg"><button data-v="helpBody" aria-pressed="true">Using the simulator</button><button data-v="refBody" aria-pressed="false">KRL reference</button></span></div>
+        <div class="scroll help" id="helpBody"></div>
+        <div class="scroll help ref" id="refBody" hidden><!--__KRLREF__--></div>
+      </div>
+    </div>
+  </aside>
+</div>
+<script>
+(function(){function show(m){var el=document.getElementById('loading');if(el){el.style.padding='24px';el.style.textAlign='center';el.textContent='The simulator could not start: '+m;}}
+window.addEventListener('error',function(e){show(e.message||'script error');});
+window.addEventListener('unhandledrejection',function(e){show((e.reason&&e.reason.message)||String(e.reason));});})();
+</script>
+<script type="module">
+/*__SCRIPTS__*/
+</script>
+</body>
+</html>

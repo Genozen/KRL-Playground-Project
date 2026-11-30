@@ -1,0 +1,2 @@
+# dist/index.html is produced by `npm run build`; keep it out of diffs and language stats
+dist/index.html linguist-generated=true -diff
